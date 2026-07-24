@@ -94,6 +94,17 @@ const activeStudents = [
   { initials: "AK", color: "bg-amber-500" },
   { initials: "SO", color: "bg-violet-500" },
 ];
+const AI_DEMO_TOKEN_BUDGET = 3000;
+
+function estimateTokens(text: string) {
+  return Math.ceil(text.length / 4);
+}
+
+interface AiUsage {
+  requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+}
 
 const initialMessages: ClassroomMessage[] = [
   {
@@ -144,6 +155,11 @@ export default function Home() {
   const [isSending, setIsSending] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [aiUsage, setAiUsage] = useState<AiUsage>({
+    requestCount: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  });
   const [blockedWords, setBlockedWords] = useState([
     "spam",
     "badword",
@@ -163,6 +179,14 @@ export default function Home() {
   if (foundLanguage) {
     selectedLanguage = foundLanguage;
   }
+
+  const estimatedTotalTokens =
+    aiUsage.inputTokens + aiUsage.outputTokens;
+  const remainingDemoTokens = Math.max(
+    0,
+    AI_DEMO_TOKEN_BUDGET - estimatedTotalTokens,
+  );
+  const isAiBudgetUsed = remainingDemoTokens === 0;
 
   function addBlockedWord(word: string) {
     setBlockedWords((currentWords) => {
@@ -293,11 +317,40 @@ export default function Home() {
   async function generateAiResponse(messageBody: string) {
     if (generatingRef.current) return;
 
+    if (isAiBudgetUsed) {
+      setApiError("AI demo token budget used for this session.");
+      return;
+    }
+
+    const conversationHistory = messages
+      .filter(
+        (message) =>
+          message.state === "safe" && message.body.trim().length > 0,
+      )
+      .slice(-6)
+      .map((message) => ({
+        role: message.role,
+        content: message.body,
+      }));
+    const inputTokens =
+      estimateTokens(messageBody) +
+      conversationHistory.reduce(
+        (total, message) => total + estimateTokens(message.content),
+        0,
+      );
+
     generatingRef.current = true;
     setIsGenerating(true);
+    setAiUsage((currentUsage) => ({
+      ...currentUsage,
+      requestCount: currentUsage.requestCount + 1,
+      inputTokens: currentUsage.inputTokens + inputTokens,
+    }));
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const aiMessageId = "ai-" + Date.now();
+    let streamedOutput = "";
+    let countedOutputTokens = 0;
 
     setMessages((currentMessages) => [
       ...currentMessages,
@@ -324,19 +377,24 @@ export default function Home() {
           languageName: selectedLanguage.label,
           languageNativeName: selectedLanguage.nativeName,
           level: "A2",
-          conversationHistory: messages
-            .filter(
-              (message) =>
-                message.state === "safe" && message.body.trim().length > 0,
-            )
-            .slice(-6)
-            .map((message) => ({
-              role: message.role,
-              content: message.body,
-            })),
+          conversationHistory,
         },
         signal: controller.signal,
         onChunk(chunk) {
+          streamedOutput += chunk;
+          const estimatedOutputTokens = estimateTokens(streamedOutput);
+          const newOutputTokens =
+            estimatedOutputTokens - countedOutputTokens;
+          countedOutputTokens = estimatedOutputTokens;
+
+          if (newOutputTokens > 0) {
+            setAiUsage((currentUsage) => ({
+              ...currentUsage,
+              outputTokens:
+                currentUsage.outputTokens + newOutputTokens,
+            }));
+          }
+
           setMessages((currentMessages) =>
             currentMessages.map((message) =>
               message.id === aiMessageId
@@ -422,6 +480,55 @@ export default function Home() {
     onChange={setSelectedCode}
     selectedCode={selectedCode}
   />
+
+  <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+    <div className="flex items-start justify-between gap-3">
+      <div>
+        <p className="text-sm font-bold text-slate-700">
+          AI usage
+        </p>
+        <p className="mt-0.5 text-[10px] font-semibold text-slate-500">
+          Estimated demo usage — not Groq billing
+        </p>
+      </div>
+      <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-700">
+        AI safety rules active
+      </span>
+    </div>
+
+    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+      <div>
+        <dt className="text-slate-500">Requests</dt>
+        <dd className="font-bold text-slate-700">{aiUsage.requestCount}</dd>
+      </div>
+      <div>
+        <dt className="text-slate-500">Input tokens</dt>
+        <dd className="font-bold text-slate-700">{aiUsage.inputTokens}</dd>
+      </div>
+      <div>
+        <dt className="text-slate-500">Output tokens</dt>
+        <dd className="font-bold text-slate-700">{aiUsage.outputTokens}</dd>
+      </div>
+      <div>
+        <dt className="text-slate-500">Total tokens</dt>
+        <dd className="font-bold text-slate-700">{estimatedTotalTokens}</dd>
+      </div>
+      <div className="col-span-2">
+        <dt className="text-slate-500">Remaining demo budget</dt>
+        <dd className="font-bold text-slate-700">{remainingDemoTokens}</dd>
+      </div>
+    </dl>
+
+    {isAiBudgetUsed ? (
+      <p className="mt-3 text-xs font-bold text-red-600">
+        AI demo token budget used for this session.
+      </p>
+    ) : remainingDemoTokens < 500 ? (
+      <p className="mt-3 text-xs font-bold text-amber-700">
+        AI demo budget is almost used.
+      </p>
+    ) : null}
+  </div>
 
   {role === "teacher" ? (
   <>
