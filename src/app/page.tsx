@@ -1,5 +1,9 @@
 "use client";
 import { sendMessageToApi } from "@/services/messageApi";
+import {
+  AiTutorApiError,
+  streamAiTutorResponse,
+} from "@/services/aiTutorApi";
 import { useRef, useState } from "react";
 import {
   BookOpenText,
@@ -138,6 +142,8 @@ export default function Home() {
   const [role, setRole] = useState<UserRole>("student");
   const [apiError, setApiError] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [blockedWords, setBlockedWords] = useState([
     "spam",
     "badword",
@@ -146,6 +152,8 @@ export default function Home() {
   const [safetyPanelOpen, setSafetyPanelOpen] = useState(true);
   const [messages, setMessages] = useState(initialMessages);
   const sendingRef = useRef(false);
+  const generatingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const foundLanguage = languages.find(
     (language) => language.code === selectedCode,
@@ -253,10 +261,116 @@ export default function Home() {
         }),
       );
 
+      if (
+        result.data.state === "safe" &&
+        role === "student" &&
+        aiEnabled &&
+        !generatingRef.current
+      ) {
+        void generateAiResponse(messageBody);
+      }
+
       return true;
     } finally {
       sendingRef.current = false;
       setIsSending(false);
+    }
+  }
+
+  function stopGenerating() {
+    abortControllerRef.current?.abort();
+  }
+
+  function toggleAi() {
+    setAiEnabled((enabled) => {
+      if (enabled) {
+        stopGenerating();
+      }
+      return !enabled;
+    });
+  }
+
+  async function generateAiResponse(messageBody: string) {
+    if (generatingRef.current) return;
+
+    generatingRef.current = true;
+    setIsGenerating(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const aiMessageId = "ai-" + Date.now();
+
+    setMessages((currentMessages) => [
+      ...currentMessages,
+      {
+        id: aiMessageId,
+        author: "Duo AI Teacher",
+        initials: "AI",
+        role: "ai",
+        body: "",
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        state: "safe",
+        aiGenerationState: "generating",
+      },
+    ]);
+
+    try {
+      const result = await streamAiTutorResponse({
+        request: {
+          message: messageBody,
+          languageCode: selectedCode,
+          languageName: selectedLanguage.label,
+          languageNativeName: selectedLanguage.nativeName,
+          level: "A2",
+          conversationHistory: messages
+            .filter(
+              (message) =>
+                message.state === "safe" && message.body.trim().length > 0,
+            )
+            .slice(-6)
+            .map((message) => ({
+              role: message.role,
+              content: message.body,
+            })),
+        },
+        signal: controller.signal,
+        onChunk(chunk) {
+          setMessages((currentMessages) =>
+            currentMessages.map((message) =>
+              message.id === aiMessageId
+                ? { ...message, body: message.body + chunk }
+                : message,
+            ),
+          );
+        },
+      });
+
+      setMessages((currentMessages) =>
+        currentMessages.map((message) =>
+          message.id === aiMessageId
+            ? {
+                ...message,
+                aiGenerationState:
+                  result === "cancelled" ? "stopped" : "complete",
+              }
+            : message,
+        ),
+      );
+    } catch (error) {
+      setMessages((currentMessages) =>
+        currentMessages.filter((message) => message.id !== aiMessageId),
+      );
+      setApiError(
+        error instanceof AiTutorApiError
+          ? error.message
+          : "The AI teacher could not respond.",
+      );
+    } finally {
+      generatingRef.current = false;
+      abortControllerRef.current = null;
+      setIsGenerating(false);
     }
   }
   return (
@@ -354,6 +468,24 @@ export default function Home() {
               </div>
 
               <div className="flex items-center gap-3">
+                <div className="flex flex-col items-start gap-1">
+                  <button
+                    aria-pressed={aiEnabled}
+                    className={
+                      "rounded-full px-3 py-1.5 text-xs font-bold transition " +
+                      (aiEnabled
+                        ? "bg-violet-100 text-violet-700"
+                        : "bg-slate-100 text-slate-500")
+                    }
+                    onClick={toggleAi}
+                    type="button"
+                  >
+                    AI Teacher {aiEnabled ? "On" : "Off"}
+                  </button>
+                  <span className="pl-1 text-[10px] font-semibold text-slate-500">
+                    AI target: {selectedLanguage.label}
+                  </span>
+                </div>
                 <div className="flex -space-x-2">
                   {activeStudents.map((student) => (
                     <span
@@ -374,11 +506,16 @@ export default function Home() {
               </div>
             </div>
 
-            <ChatList messages={messages} />
+            <ChatList
+              isAiGenerating={isGenerating}
+              messages={messages}
+            />
             <MessageForm
               errorMessage={apiError}
+              isGenerating={isGenerating}
               isSending={isSending}
               languageName={selectedLanguage.nativeName}
+              onStopGenerating={stopGenerating}
               onSend={sendPreviewMessage}
               role={role}
             />

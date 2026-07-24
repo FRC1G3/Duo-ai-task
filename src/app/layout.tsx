@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Duo Classroom Chat",
-  description: "A type-safe classroom chat interface.",
+  title: "Duolingo AI Classroom",
+  description:
+    "A type-safe classroom chat with a streaming AI language teacher.",
 };
 
 interface RootLayoutProps {

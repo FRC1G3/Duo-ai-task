@@ -1,4 +1,6 @@
 export type UserRole = "student" | "teacher";
+export type MessageRole = UserRole | "ai";
+export type AiGenerationState = "generating" | "complete" | "stopped";
 
 export type MessageState = "safe" | "blocked" | "pending";
 export type LanguageCode =
@@ -23,13 +25,14 @@ export interface ClassroomMessage {
   id: string;
   author: string;
   initials: string;
-  role: UserRole;
+  role: MessageRole;
   body: string;
   timestamp: string;
   state: MessageState;
   own?: boolean;
   blockedWord?: string;
   moderationReason?: string;
+  aiGenerationState?: AiGenerationState;
 }
 
 export type NewMessage = Omit<

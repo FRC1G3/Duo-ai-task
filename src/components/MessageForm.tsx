@@ -22,8 +22,10 @@ interface MessageFormProps {
   languageName: string;
   role: UserRole;
   isSending: boolean;
+  isGenerating: boolean;
   errorMessage: string;
   onSend: (message: string) => Promise<boolean>;
+  onStopGenerating: () => void;
 }
 
 const MAX_LENGTH = 500;
@@ -33,8 +35,10 @@ export function MessageForm({
   languageName,
   role,
   isSending,
+  isGenerating,
   errorMessage,
   onSend,
+  onStopGenerating,
 }: MessageFormProps) {
   const {
     register,
@@ -82,7 +86,7 @@ export function MessageForm({
     ) {
       event.preventDefault();
 
-      if (!isSending) {
+      if (!isSending && !isGenerating) {
         event.currentTarget.form?.requestSubmit();
       }
     }
@@ -113,11 +117,25 @@ export function MessageForm({
         </span>
 
         <span className="text-xs font-medium text-slate-400">
-          {isSending
+          {isGenerating
+            ? "Duo AI Teacher is typing..."
+            : isSending
             ? "Checking message..."
             : "Message validation is active"}
         </span>
       </div>
+
+      {isGenerating && (
+        <div className="mb-2 flex justify-end">
+          <button
+            className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100"
+            onClick={onStopGenerating}
+            type="button"
+          >
+            Stop generating
+          </button>
+        </div>
+      )}
 
       <div className="rounded-3xl border border-slate-200 bg-slate-50 p-2 focus-within:border-indigo-300 focus-within:bg-white">
         <div className="flex items-end gap-2">
@@ -159,7 +177,7 @@ export function MessageForm({
             <button
               aria-label="Send message"
               className="grid size-11 place-items-center rounded-2xl bg-indigo-600 text-white shadow-md hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={isSending}
+              disabled={isSending || isGenerating}
               type="submit"
             >
               <SendHorizontal className="size-5" />

@@ -1,6 +1,5 @@
-@config "../../tailwind.config.ts";
-@import "tailwindcss";
 
+@import "tailwindcss";
 :root {
   color-scheme: light;
 }

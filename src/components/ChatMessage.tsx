@@ -2,6 +2,7 @@ import {
   CheckCheck,
   Clock3,
   GraduationCap,
+  Sparkles,
   ShieldAlert,
   UserRound,
 } from "lucide-react";
@@ -66,6 +67,8 @@ export function ChatMessage({ message }: ChatMessageProps) {
 
   if (message.role === "teacher") {
     avatarClass += " bg-indigo-600";
+  } else if (message.role === "ai") {
+    avatarClass += " bg-violet-600";
   } else {
     avatarClass += " bg-sky-500";
   }
@@ -82,6 +85,13 @@ export function ChatMessage({ message }: ChatMessageProps) {
     messageClass =
       "rounded-3xl rounded-tr-md bg-indigo-600 px-4 py-3 text-left text-sm leading-6 text-white shadow-sm";
   }
+  if (message.role === "ai") {
+    messageClass =
+      "rounded-3xl rounded-tl-md border border-violet-200 bg-violet-50 px-4 py-3 text-left text-sm leading-6 text-slate-700 shadow-sm";
+    if (!messageText && message.aiGenerationState === "generating") {
+      messageText = "Thinking...";
+    }
+  }
 
   const statusText = getStatusText(message.state);
   const statusClass =
@@ -91,6 +101,8 @@ export function ChatMessage({ message }: ChatMessageProps) {
 
   if (message.role === "teacher") {
     roleText = "Teacher";
+  } else if (message.role === "ai") {
+    roleText = "AI Teacher";
   }
 
   return (
@@ -107,6 +119,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
               <GraduationCap className="size-3" />
             )}
             {message.role === "student" && <UserRound className="size-3" />}
+            {message.role === "ai" && <Sparkles className="size-3" />}
             {roleText}
           </span>
         </div>
@@ -116,8 +129,16 @@ export function ChatMessage({ message }: ChatMessageProps) {
         <div className={footerClass}>
           <span className="text-slate-400">{message.timestamp}</span>
           <span className={statusClass}>
-            {getStatusIcon(message.state)}
-            {statusText}
+            {message.aiGenerationState === "generating" ? (
+              "Generating..."
+            ) : message.aiGenerationState === "stopped" ? (
+              "Stopped"
+            ) : (
+              <>
+                {getStatusIcon(message.state)}
+                {statusText}
+              </>
+            )}
           </span>
         </div>
       </div>
